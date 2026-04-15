@@ -1,0 +1,100 @@
+# =========================================================
+# TEMPLATE - APPLY STAGE
+# =========================================================
+# Este template reutiliza la lógica de Terraform Apply para
+# dev, pre y pro.
+#
+# Recibe por parámetros:
+# - stage_name: nombre técnico del stage
+# - display_name: nombre visible del stage
+# - branch_ref: rama que activa este apply
+# - env_name: entorno lógico de Terraform (dev/pre/pro)
+# - ado_environment: Azure DevOps Environment fijo
+#
+# Importante:
+# El deployment job necesita un environment resoluble antes
+# de ejecutar. Por eso aquí lo pasamos como parámetro fijo
+# del template y no como output variable runtime.
+# =========================================================
+
+parameters:
+  - name: stage_name
+    type: string
+
+  - name: display_name
+    type: string
+
+  - name: branch_ref
+    type: string
+
+  - name: env_name
+    type: string
+
+  - name: ado_environment
+    type: string
+
+stages:
+  - stage: ${{ parameters.stage_name }}
+    displayName: ${{ parameters.display_name }}
+    dependsOn: ValidateAndPlan
+
+    # Solo corre fuera de PR y solo para la rama que toque.
+    condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.SourceBranch'], '${{ parameters.branch_ref }}'))
+
+    variables:
+      # Estas variables ya no dependen de outputs runtime.
+      # Aquí quedan fijadas por el propio template.
+      ENV_NAME: ${{ parameters.env_name }}
+      BACKEND_CONFIG_FILE: environments/${{ parameters.env_name }}/backend.hcl
+
+    jobs:
+      - deployment: Apply
+        displayName: "Terraform apply"
+        environment: ${{ parameters.ado_environment }}
+        pool:
+          vmImage: "ubuntu-latest"
+
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # Descarga el repo
+                - checkout: self
+
+                # Instala Terraform
+                - task: TerraformInstaller@1
+                  displayName: "Install Terraform"
+                  inputs:
+                    terraformVersion: "$(TF_VERSION)"
+
+                # Descarga el plan binario publicado en ValidateAndPlan
+                - task: DownloadPipelineArtifact@2
+                  displayName: "Download Terraform plan artifact"
+                  inputs:
+                    artifact: "terraform-plan-$(ENV_NAME)"
+                    path: "$(Pipeline.Workspace)"
+
+                # Rehace init con el backend correcto del entorno
+                - task: AzureCLI@2
+                  displayName: "Terraform Init"
+                  inputs:
+                    azureSubscription: "$(SERVICE_CONNECTION)"
+                    scriptType: "bash"
+                    scriptLocation: "inlineScript"
+                    workingDirectory: "$(WORKING_DIR)"
+                    inlineScript: |
+                      set -euo pipefail
+                      terraform init -reconfigure -backend-config="$(BACKEND_CONFIG_FILE)"
+
+                # Aplica EXACTAMENTE el plan generado antes
+                # Esto evita recalcular cambios distintos en apply
+                - task: AzureCLI@2
+                  displayName: "Terraform Apply"
+                  inputs:
+                    azureSubscription: "$(SERVICE_CONNECTION)"
+                    scriptType: "bash"
+                    scriptLocation: "inlineScript"
+                    workingDirectory: "$(WORKING_DIR)"
+                    inlineScript: |
+                      set -euo pipefail
+                      terraform apply -auto-approve "$(Pipeline.Workspace)/terraform-plan-$(ENV_NAME)/tfplan"

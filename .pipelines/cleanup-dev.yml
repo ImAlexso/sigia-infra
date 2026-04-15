@@ -1,0 +1,133 @@
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  AZ_SUBSCRIPTION: "incidencias-dev"
+  KV_NAME: "kv-1204-dev-we"
+  OAI_NAME: "oai-1204-dev-we"
+  LOCATION: "westeurope"
+  RG_NAME: "rg-1204-dev-we"
+
+steps:
+  - task: AzureCLI@2
+    displayName: "Debug cleanup identity"
+    inputs:
+      azureSubscription: "svc-incidencias-dev"
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        set -euo pipefail
+
+        az account set --subscription "$(AZ_SUBSCRIPTION)"
+        echo "== Current account =="
+        az account show
+
+        echo "== Try to resolve current service principal =="
+        SP_APP_ID=$(az account show --query user.name -o tsv)
+        echo "SP_APP_ID=$SP_APP_ID"
+
+        echo "== Service principal object =="
+        az ad sp show --id "$SP_APP_ID"
+
+        echo "== Role assignments at subscription scope =="
+        az role assignment list \
+          --assignee "$SP_APP_ID" \
+          --scope "/subscriptions/74b3227f-edf2-46c9-8a0c-797cf9a41d6b" \
+          -o table
+        az role assignment list \
+          --assignee "$SP_APP_ID" \
+          --scope "/subscriptions/74b3227f-edf2-46c9-8a0c-797cf9a41d6b/resourceGroups/rg-p1204-dev-we" \
+          -o table
+        az role assignment list \
+          --assignee "$SP_APP_ID" \
+          --scope "/subscriptions/74b3227f-edf2-46c9-8a0c-797cf9a41d6b/resourceGroups/rg-p1204-dev-we/providers/Microsoft.KeyVault/vaults/kv-p1204-dev-we" \
+          -o table
+
+        echo "== Azure account =="
+        az account show
+
+        echo "== Signed-in principal =="
+        az ad signed-in-user show || echo "No signed-in user (likely service principal)"
+
+        echo "== Service principal context =="
+        az account get-access-token --resource https://management.azure.com/ >/dev/null
+        echo "Token acquired OK"
+
+  - task: AzureCLI@2
+    displayName: "Purge OpenAI if exists"
+    inputs:
+      azureSubscription: "svc-ithubtest-cantera"
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        set -euo pipefail
+
+        az account set --subscription "$(AZ_SUBSCRIPTION)"
+
+        echo "== Checking deleted accounts =="
+
+        DELETED=$(az cognitiveservices account list-deleted \
+          --query "[?name=='$(OAI_NAME)']" \
+          -o json)
+
+        if [ "$DELETED" != "[]" ]; then
+          echo "Found deleted OpenAI → purging..."
+
+          az cognitiveservices account purge \
+            --name "$(OAI_NAME)" \
+            --location "$(LOCATION)" \
+            --resource-group "rg-p1204-dev-we"
+
+          echo "Waiting for purge propagation..."
+          sleep 30
+
+          echo "Purge done"
+        else
+          echo "No deleted OpenAI account found"
+        fi
+
+  - task: AzureCLI@2
+    displayName: "Cleanup dev resources"
+    inputs:
+      azureSubscription: "svc-ithubtest-cantera"
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        set -euo pipefail
+
+        az account set --subscription "$(AZ_SUBSCRIPTION)"
+
+        echo "== Verify deleted OpenAI accounts =="
+
+        deleted_json="$(az cognitiveservices account list-deleted -o json)"
+        echo "$deleted_json"
+
+        if echo "$deleted_json" | grep -q "\"name\": \"$(OAI_NAME)\""; then
+          echo "ERROR: OpenAI account $(OAI_NAME) is still in soft-delete."
+          exit 1
+        fi
+
+        echo "== Delete Key Vault secrets if they exist =="
+        for secret in sql-admin-password jwt-secret blob-connection-string ai-api-key; do
+          echo "Deleting $secret..."
+          az keyvault secret delete \
+            --vault-name "$(KV_NAME)" \
+            --name "$secret" || echo "$secret not found"
+        done
+
+        echo "== Waiting for soft-delete propagation =="
+        sleep 20
+
+
+        echo "== Purge deleted Key Vault secrets =="
+        for secret in sql-admin-password jwt-secret blob-connection-string ai-api-key; do
+          echo "Purging $secret..."
+          az keyvault secret purge \
+            --vault-name "$(KV_NAME)" \
+            --name "$secret" || echo "Failed to purge $secret"
+        done
+
+        echo "Cleanup finished."

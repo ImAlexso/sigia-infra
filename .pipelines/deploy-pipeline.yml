@@ -1,0 +1,380 @@
+# =========================================================
+# TRIGGERS
+# =========================================================
+# Esta pipeline se lanza automáticamente cuando hay cambios
+# en las ramas develop, pre o main, pero solo si esos cambios
+# afectan a infra/** o .pipelines/**
+trigger:
+  branches:
+    include:
+      - develop
+      - pre
+      - main
+  paths:
+    include:
+      - infra/**
+      - .pipelines/deploy-pipeline.yml
+
+# =========================================================
+# VARIABLES GLOBALES
+# =========================================================
+variables:
+  # Versión de Terraform que se instalará en los agentes
+  - name: TF_VERSION
+    value: "1.14.5"
+
+  # Nombre del Service Connection de Azure DevOps
+  - name: SERVICE_CONNECTION
+    value: "svc-incidencias-dev"
+
+  # Carpeta raíz donde vive Terraform dentro del repo
+  - name: PROJECT_FOLDER
+    value: "infra"
+
+  # Directorio de trabajo de Terraform
+  - name: WORKING_DIR
+    value: "$(PROJECT_FOLDER)"
+
+# =========================================================
+# STAGES
+# =========================================================
+stages:
+  # =========================================================
+  # STAGE 1 - RESOLVE CONTEXT
+  # =========================================================
+  # Este stage detecta en qué rama estamos trabajando y traduce
+  # esa rama a:
+  # - el entorno lógico de Terraform (dev / pre / pro)
+  # - el nombre del Azure DevOps Environment
+  # - el backend.hcl a usar
+  # - el terraform.tfvars a usar
+  #
+  # Importante:
+  # - En PR usamos la rama destino (TargetBranch)
+  # - En ejecuciones normales usamos la rama source
+  # =========================================================
+  - stage: ResolveContext
+    displayName: "Resolve execution context"
+
+    jobs:
+      - job: ResolveContext
+        displayName: "Resolve environment from branch"
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          - bash: |
+              set -euo pipefail
+
+              echo "Build.Reason=$(Build.Reason)"
+              echo "Build.SourceBranch=$(Build.SourceBranch)"
+              echo "System.PullRequest.TargetBranch=$(System.PullRequest.TargetBranch)"
+
+              # Si la ejecución viene de una PR, usamos la rama destino.
+              # Si no, usamos la rama fuente de la ejecución normal.
+              if [ "$(Build.Reason)" = "PullRequest" ]; then
+                BRANCH_REF="$(System.PullRequest.TargetBranch)"
+              else
+                BRANCH_REF="$(Build.SourceBranch)"
+              fi
+
+              echo "Resolved branch ref: $BRANCH_REF"
+
+              # Mapeo de ramas a entornos
+              case "$BRANCH_REF" in
+                "refs/heads/develop")
+                  ENV_NAME="dev"
+                  ADO_ENVIRONMENT="1204-dev"
+                  ;;
+                "refs/heads/pre")
+                  ENV_NAME="pre"
+                  ADO_ENVIRONMENT="1204-pre"
+                  ;;
+                "refs/heads/main")
+                  ENV_NAME="pro"
+                  ADO_ENVIRONMENT="1204-pro"
+                  ;;
+                *)
+                  echo "Unsupported branch mapping: $BRANCH_REF"
+                  exit 1
+                  ;;
+              esac
+
+              echo "Environment name: $ENV_NAME"
+              echo "Azure DevOps environment: $ADO_ENVIRONMENT"
+
+              # Estas variables quedan disponibles como outputs
+              # para stages posteriores
+              echo "##vso[task.setvariable variable=ENV_NAME;isOutput=true]$ENV_NAME"
+              echo "##vso[task.setvariable variable=ADO_ENVIRONMENT;isOutput=true]$ADO_ENVIRONMENT"
+              echo "##vso[task.setvariable variable=BACKEND_CONFIG_FILE;isOutput=true]environments/$ENV_NAME/backend.hcl"
+              echo "##vso[task.setvariable variable=TFVARS_FILE;isOutput=true]environments/$ENV_NAME/terraform.tfvars"
+            name: setcontext
+
+  # =========================================================
+  # STAGE 2 - VALIDATE & PLAN
+  # =========================================================
+  # Este stage:
+  # 1. Recupera el contexto resuelto antes
+  # 2. Hace terraform init
+  # 3. Comprueba formato
+  # 4. Valida la configuración
+  # 5. Genera el plan
+  # 6. Genera un resumen del plan
+  # 7. Publica artefactos
+  #
+  # Además incluye dos jobs extra para PR:
+  # - comentar el resultado en la PR
+  # - bloquear la PR si hay cambios destructivos
+  # =========================================================
+  - stage: ValidateAndPlan
+    displayName: "Validate and plan"
+    dependsOn: ResolveContext
+
+    variables:
+      ENV_NAME: $[ stageDependencies.ResolveContext.ResolveContext.outputs['setcontext.ENV_NAME'] ]
+      ADO_ENVIRONMENT: $[ stageDependencies.ResolveContext.ResolveContext.outputs['setcontext.ADO_ENVIRONMENT'] ]
+      BACKEND_CONFIG_FILE: $[ stageDependencies.ResolveContext.ResolveContext.outputs['setcontext.BACKEND_CONFIG_FILE'] ]
+      TFVARS_FILE: $[ stageDependencies.ResolveContext.ResolveContext.outputs['setcontext.TFVARS_FILE'] ]
+
+    jobs:
+      # =====================================================
+      # JOB 1 - VALIDATE AND PLAN
+      # =====================================================
+      - job: ValidateAndPlan
+        displayName: "Terraform validate and plan"
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          # Descarga el código del repo
+          - checkout: self
+            persistCredentials: true
+
+          # Instala la versión indicada de Terraform
+          - task: TerraformInstaller@1
+            displayName: "Install Terraform"
+            inputs:
+              terraformVersion: "$(TF_VERSION)"
+
+          # Inicializa Terraform usando el backend del entorno
+          - task: AzureCLI@2
+            displayName: "Terraform Init"
+            inputs:
+              azureSubscription: "$(SERVICE_CONNECTION)"
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              workingDirectory: "$(WORKING_DIR)"
+              inlineScript: |
+                set -euo pipefail
+                terraform init -reconfigure -backend-config="$(BACKEND_CONFIG_FILE)"
+
+          # Comprueba que el código está bien formateado
+          - task: AzureCLI@2
+            displayName: "Terraform Format Check"
+            inputs:
+              azureSubscription: "$(SERVICE_CONNECTION)"
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              workingDirectory: "$(WORKING_DIR)"
+              inlineScript: |
+                set -euo pipefail
+                terraform fmt -check -recursive
+
+          # Valida sintaxis y coherencia interna
+          - task: AzureCLI@2
+            displayName: "Terraform Validate"
+            inputs:
+              azureSubscription: "$(SERVICE_CONNECTION)"
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              workingDirectory: "$(WORKING_DIR)"
+              inlineScript: |
+                set -euo pipefail
+                terraform validate
+
+          # Genera el plan binario y dos salidas legibles:
+          # - tfplan.json para análisis automático
+          # - tfplan.txt para lectura humana
+          - task: AzureCLI@2
+            displayName: "Terraform Plan"
+            inputs:
+              azureSubscription: "$(SERVICE_CONNECTION)"
+              scriptType: "bash"
+              scriptLocation: "inlineScript"
+              workingDirectory: "$(WORKING_DIR)"
+              inlineScript: |
+                set -euo pipefail
+                terraform plan -var-file="$(TFVARS_FILE)" -out=tfplan -no-color
+                terraform show -json tfplan > tfplan.json
+                terraform show -no-color tfplan > tfplan.txt
+
+          # Analiza el JSON del plan para detectar
+          # cuántos deletes y replacements hay
+          #
+          # delete = acción destructiva
+          # replace = delete + create, también destructivo
+          - bash: |
+              set -euo pipefail
+
+              DESTROY_COUNT=$(jq '[.resource_changes[]? | select(.change.actions | index("delete"))] | length' "$(WORKING_DIR)/tfplan.json")
+              REPLACE_COUNT=$(jq '[.resource_changes[]? | select((.change.actions | index("delete")) and (.change.actions | index("create")))] | length' "$(WORKING_DIR)/tfplan.json")
+
+              echo "Destroy count: $DESTROY_COUNT"
+              echo "Replace count: $REPLACE_COUNT"
+
+              # Se guardan como outputs para jobs posteriores
+              echo "##vso[task.setvariable variable=DESTROY_COUNT;isOutput=true]$DESTROY_COUNT"
+              echo "##vso[task.setvariable variable=REPLACE_COUNT;isOutput=true]$REPLACE_COUNT"
+
+              # Resumen corto para PR / revisión humana
+              {
+                echo "Terraform plan summary"
+                echo "Environment: $(ENV_NAME)"
+                echo "Destroy: $DESTROY_COUNT"
+                echo "Replace: $REPLACE_COUNT"
+              } > "$(WORKING_DIR)/plan-summary.txt"
+            name: detectchanges
+            displayName: "Detect destructive changes"
+
+          # Publica el plan binario para reutilizarlo después en Apply
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish Terraform plan artifact"
+            inputs:
+              targetPath: "$(System.DefaultWorkingDirectory)/$(WORKING_DIR)/tfplan"
+              artifact: "terraform-plan-$(ENV_NAME)"
+
+          # Publica el resumen corto del plan
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish plan summary artifact"
+            inputs:
+              targetPath: "$(System.DefaultWorkingDirectory)/$(WORKING_DIR)/plan-summary.txt"
+              artifact: "terraform-plan-summary-$(ENV_NAME)"
+
+          # publica también el tfplan.txt
+          # para poder leer el plan sin descargar el binario
+          - task: PublishPipelineArtifact@1
+            displayName: "Publish readable plan artifact"
+            inputs:
+              targetPath: "$(System.DefaultWorkingDirectory)/$(WORKING_DIR)/tfplan.txt"
+              artifact: "terraform-plan-text-$(ENV_NAME)"
+
+      # =====================================================
+      # JOB 2 - COMMENT PR
+      # =====================================================
+      # Solo corre en Pull Requests.
+      # Descarga el resumen y lo publica como comentario real
+      # en la PR de Azure Repos usando la API REST.
+      # =====================================================
+      - job: CommentPR
+        displayName: "Comment plan result in PR"
+        dependsOn: ValidateAndPlan
+        condition: eq(variables['Build.Reason'], 'PullRequest')
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          - checkout: self
+
+          - task: DownloadPipelineArtifact@2
+            displayName: "Download plan summary artifact"
+            inputs:
+              artifact: "terraform-plan-summary-$(ENV_NAME)"
+              path: "$(Pipeline.Workspace)/terraform-plan-summary-$(ENV_NAME)"
+
+          - bash: |
+              set -euo pipefail
+              chmod +x scripts/post_pr_comment.sh
+              scripts/post_pr_comment.sh
+            displayName: "Post PR comment with Terraform plan"
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+              PIPELINE_WORKSPACE: $(Pipeline.Workspace)
+              PR_ID: $(System.PullRequest.PullRequestId)
+              REPO_ID: $(Build.Repository.ID)
+              PROJECT: $(System.TeamProject)
+              ORG_URL: $(System.CollectionUri)
+              COMMENT_TYPE: terraform
+              COMMENT_CONTEXT: $(ENV_NAME)
+              SUMMARY_ARTIFACT: terraform-plan-summary-$(ENV_NAME)
+              SUMMARY_FILE_NAME: plan-summary.txt
+
+      # =====================================================
+      # JOB 3 - FAIL ON DESTROY IN PR
+      # =====================================================
+      # Solo corre en Pull Requests.
+      # Si detecta deletes o replacements, falla el job.
+      # Esto sirve para bloquear PRs potencialmente peligrosas.
+      # =====================================================
+      - job: FailOnDestroyInPR
+        displayName: "Fail PR on destructive changes"
+        dependsOn: ValidateAndPlan
+        condition: eq(variables['Build.Reason'], 'PullRequest')
+        variables:
+          DESTROY_COUNT: $[ dependencies.ValidateAndPlan.outputs['detectchanges.DESTROY_COUNT'] ]
+          REPLACE_COUNT: $[ dependencies.ValidateAndPlan.outputs['detectchanges.REPLACE_COUNT'] ]
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          - bash: |
+              set -euo pipefail
+
+              echo "DESTROY_COUNT=$(DESTROY_COUNT)"
+              echo "REPLACE_COUNT=$(REPLACE_COUNT)"
+
+              if [ "$(DESTROY_COUNT)" -gt 0 ] || [ "$(REPLACE_COUNT)" -gt 0 ]; then
+                echo "Destructive changes detected. Blocking PR."
+                exit 1
+              fi
+
+              echo "No destructive changes detected."
+            displayName: "Block PR if destroy/replace exists"
+
+  # =========================================================
+  # STAGE 3 - APPLY (TEMPLATE REUTILIZABLE)
+  # =========================================================
+  # En lugar de intentar resolver dinámicamente el environment
+  # con una variable runtime, usamos un template reutilizable.
+  #
+  # Cada stage de Apply tiene:
+  # - un environment fijo y válido para Azure DevOps
+  # - una condición por rama
+  # - la misma lógica reutilizada
+  #
+  # Esto evita el error:
+  # Environment $(ADO_ENVIRONMENT) could not be found
+  # =========================================================
+
+  # =========================================================
+  # APPLY DEV
+  # =========================================================
+  - template: templates/apply-stage.yml
+    parameters:
+      stage_name: ApplyDev
+      display_name: "Apply Terraform plan to dev"
+      branch_ref: "refs/heads/develop"
+      env_name: "dev"
+      ado_environment: "1204-dev"
+
+  # =========================================================
+  # APPLY PRE
+  # =========================================================
+  - template: templates/apply-stage.yml
+    parameters:
+      stage_name: ApplyPre
+      display_name: "Apply Terraform plan to pre"
+      branch_ref: "refs/heads/pre"
+      env_name: "pre"
+      ado_environment: "1204-pre"
+
+  # =========================================================
+  # APPLY PRO
+  # =========================================================
+  - template: templates/apply-stage.yml
+    parameters:
+      stage_name: ApplyPro
+      display_name: "Apply Terraform plan to pro"
+      branch_ref: "refs/heads/main"
+      env_name: "pro"
+      ado_environment: "1204-pro"
