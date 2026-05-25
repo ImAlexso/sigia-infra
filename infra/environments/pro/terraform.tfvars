@@ -5,8 +5,8 @@
 subscription_id = "8fbe6132-9821-4813-9ae2-9ff287770700"
 
 project_name   = "sigia"
-location       = "westeurope"
-location_short = "we"
+location       = "swedencentral"
+location_short = "swc"
 environment    = "pro"
 
 # =========================================================
@@ -64,9 +64,9 @@ container_image_tag  = "pro"
 
 ai_enabled         = true
 ai_timeout_ms      = 4000
-ai_location        = "westeurope"
-ai_model_name      = "gpt-4.1-mini"
-ai_model_version   = "2025-04-14"
+ai_location        = "swedencentral"
+ai_model_name      = "gpt-4o-mini"
+ai_model_version   = "2024-07-18"
 ai_deployment_name = "incident-classifier"
 
 # =========================================================
