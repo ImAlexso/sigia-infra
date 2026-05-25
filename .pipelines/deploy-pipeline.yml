@@ -15,7 +15,14 @@ trigger:
       - infra/**
       - .pipelines/**
       - scripts/**
-
+# =========================================================
+# REPOSITORIES
+# =========================================================
+resources:
+  repositories:
+    - repository: sigiaModules
+      type: git
+      name: SIGIA/sigia-modules
 # =========================================================
 # VARIABLES GLOBALES
 # =========================================================
@@ -150,6 +157,11 @@ stages:
         steps:
           # Descarga el código del repo
           - checkout: self
+            path: s
+            persistCredentials: true
+
+          - checkout: sigiaModules
+            path: sigia-modules
             persistCredentials: true
 
           # Instala la versión indicada de Terraform
@@ -282,6 +294,12 @@ stages:
 
         steps:
           - checkout: self
+            path: s
+            persistCredentials: true
+
+          - checkout: sigiaModules
+            path: sigia-modules
+            persistCredentials: true
 
           - task: DownloadPipelineArtifact@2
             displayName: "Download plan summary artifact"
