@@ -1,1 +1,4 @@
-key = "p-1204/pro/terraform.tfstate"
+resource_group_name  = "rg-tfstate-sigia-we"
+storage_account_name = "stsigiawe"
+container_name       = "tfstate"
+key                  = "sigia/pro/terraform.tfstate"

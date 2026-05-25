@@ -1,4 +1,4 @@
-# Terraform CI/CD Pipeline — Project 1204
+# Terraform CI/CD Pipeline — Project sigia
 
 This document describes the Terraform pipeline used to validate, plan, and deploy infrastructure in Azure using Azure DevOps.
 
@@ -27,9 +27,9 @@ This stage determines the execution environment based on the branch.
 
 | Branch  | Environment | Azure DevOps Environment |
 | ------- | ----------- | ------------------------ |
-| develop | dev         | 1204-dev                 |
-| pre     | pre         | 1204-pre                 |
-| main    | pro         | 1204-pro                 |
+| develop | dev         | sigia-dev                 |
+| pre     | pre         | sigia-pre                 |
+| main    | pro         | sigia-pro                 |
 
 #### Key Behavior
 

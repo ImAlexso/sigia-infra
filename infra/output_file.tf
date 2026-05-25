@@ -2,7 +2,7 @@ resource "local_file" "outputs_md" {
   filename = "${path.module}/outputs.md"
 
   content = <<EOT
-# Outputs Infra p-${var.project_code}
+# Outputs Infra ${upper(var.project_name)}
 
 ## App Service
 - Plan Name: ${module.app.app_service_plan_name}

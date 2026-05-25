@@ -4,7 +4,7 @@
 
 locals {
   # Base naming block
-  name_base = "p${var.project_code}-${var.environment}-${var.location_short}"
+  name_base = "${var.project_name}-${var.environment}-${var.location_short}"
 
   # =========================================================
   # Core resources
@@ -37,7 +37,7 @@ locals {
   # Data resources
   # =========================================================
 
-  db_name = "sqldb-p${var.project_code}-${var.environment}"
+  db_name = "sqldb-${var.project_name}-${var.environment}"
 
   # =========================================================
   # Private Endpoints
@@ -83,19 +83,19 @@ locals {
   # Globally unique / constrained names
   # =========================================================
 
-  st_name     = substr(lower("stp${var.project_code}${var.environment}${var.location_short}"), 0, 24)
-  kv_name     = substr(lower("kv-p${var.project_code}-${var.environment}-${var.location_short}"), 0, 24)
-  sql_name    = substr(lower("sql-p${var.project_code}-${var.environment}-${var.location_short}"), 0, 63)
-  app_name    = substr(lower("app-p${var.project_code}-${var.environment}-${var.location_short}"), 0, 60)
-  acr_name    = substr(lower("acrp${var.project_code}${var.environment}${var.location_short}"), 0, 50)
-  openai_name = substr(lower("oai-p${var.project_code}-${var.environment}-${var.location_short}"), 0, 60)
+  st_name     = substr(lower("st${var.project_name}${var.environment}${var.location_short}"), 0, 24)
+  kv_name     = substr(lower("kv-${local.name_base}"), 0, 24)
+  sql_name    = substr(lower("sql-${local.name_base}"), 0, 63)
+  app_name    = substr(lower("app-${local.name_base}"), 0, 60)
+  acr_name    = substr(lower("acr${var.project_name}${var.environment}${var.location_short}"), 0, 50)
+  openai_name = substr(lower("oai-${local.name_base}"), 0, 60)
 
   # =========================================================
   # Common tags
   # =========================================================
 
   common_tags = {
-    project     = var.project_code
+    project     = var.project_name
     environment = var.environment
     managed_by  = "terraform"
   }

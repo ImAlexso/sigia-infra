@@ -4,7 +4,7 @@
 
 locals {
   # Base común para el naming de recursos
-  name_base = "${var.project_name}-${var.environment}"
+  name_base = var.project_name
 
   # Nombres de recursos
   rg_name = "rg-tfstate-${local.name_base}-${var.location_short}"
@@ -13,14 +13,13 @@ locals {
   # - debe ir en minúsculas
   # - sin guiones
   # - debe ser globalmente único en Azure
-  st_name = lower("st${var.environment}${var.name_suffix}${var.location_short}")
+  st_name = lower("st${var.name_suffix}${var.location_short}")
 
   # Tags comunes
   common_tags = {
-    environment = var.environment
-    project     = var.project_name
-    managed_by  = "terraform"
-    purpose     = "terraform-state"
+    project    = var.project_name
+    managed_by = "terraform"
+    purpose    = "terraform-state"
   }
 }
 

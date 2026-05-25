@@ -60,6 +60,7 @@ stages:
               steps:
                 # Descarga el repo
                 - checkout: self
+                  persistCredentials: true
 
                 # Instala Terraform
                 - task: TerraformInstaller@1
@@ -72,7 +73,7 @@ stages:
                   displayName: "Download Terraform plan artifact"
                   inputs:
                     artifact: "terraform-plan-$(ENV_NAME)"
-                    path: "$(Pipeline.Workspace)"
+                    path: "$(Pipeline.Workspace)/terraform-plan-$(ENV_NAME)"
 
                 # Rehace init con el backend correcto del entorno
                 - task: AzureCLI@2
