@@ -186,7 +186,7 @@ variable "ai_location" {
 variable "ai_model_name" {
   description = "Azure OpenAI model name."
   type        = string
-  default     = "gpt-4.1-mini"
+  default     = "gpt-4o-mini"
 }
 
 variable "ai_model_version" {
