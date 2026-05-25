@@ -58,8 +58,14 @@ stages:
           runOnce:
             deploy:
               steps:
-                # Descarga el repo
+                # Descarga el repo principal de infra
                 - checkout: self
+                  path: s
+                  persistCredentials: true
+
+                # Descarga/autoriza el repo privado de módulos
+                - checkout: sigiaModules
+                  path: sigia-modules
                   persistCredentials: true
 
                 # Instala Terraform
@@ -67,6 +73,14 @@ stages:
                   displayName: "Install Terraform"
                   inputs:
                     terraformVersion: "$(TF_VERSION)"
+
+                # Permite que Terraform descargue módulos privados desde Azure Repos
+                - bash: |
+                    set -euo pipefail
+                    git config --global http.https://dev.azure.com/sigia-tfg/.extraheader "AUTHORIZATION: bearer ${SYSTEM_ACCESSTOKEN}"
+                  displayName: "Configure Git auth for Azure Repos modules"
+                  env:
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
                 # Descarga el plan binario publicado en ValidateAndPlan
                 - task: DownloadPipelineArtifact@2
@@ -88,7 +102,6 @@ stages:
                       terraform init -reconfigure -backend-config="$(BACKEND_CONFIG_FILE)"
 
                 # Aplica EXACTAMENTE el plan generado antes
-                # Esto evita recalcular cambios distintos en apply
                 - task: AzureCLI@2
                   displayName: "Terraform Apply"
                   inputs:
