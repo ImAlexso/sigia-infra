@@ -7,13 +7,13 @@ variable "subscription_id" {
   type        = string
 }
 
-variable "project_code" {
-  description = "Project code used in the corporate naming convention."
+variable "project_name" {
+  description = "Short project name used in the naming convention."
   type        = string
 
   validation {
-    condition     = can(regex("^[0-9]{4}$", var.project_code))
-    error_message = "project_code must be a 4-digit numeric value."
+    condition     = can(regex("^[a-z0-9]+$", var.project_name))
+    error_message = "project_name can only contain lowercase letters and numbers."
   }
 }
 

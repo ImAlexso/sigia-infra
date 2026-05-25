@@ -2,9 +2,9 @@
 # General environment configuration
 # =========================================================
 
-subscription_id = "8af0fa95-7507-4001-b7db-674f8821941c"
+subscription_id = "8fbe6132-9821-4813-9ae2-9ff287770700"
 
-project_code   = "1204"
+project_name   = "sigia"
 location       = "westeurope"
 location_short = "we"
 environment    = "pre"

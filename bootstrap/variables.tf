@@ -28,16 +28,6 @@ variable "project_name" {
   type        = string
 }
 
-variable "environment" {
-  description = "Entorno de despliegue."
-  type        = string
-
-  validation {
-    condition     = contains(["dev", "pre", "pro"], var.environment)
-    error_message = "El entorno debe ser dev, pre o pro."
-  }
-}
-
 variable "state_container_name" {
   description = "Nombre del container donde se guardará el estado remoto de Terraform."
   type        = string

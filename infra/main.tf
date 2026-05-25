@@ -25,7 +25,7 @@ resource "random_password" "jwt_secret" {
 # =========================================================
 
 module "resource_group" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//modules/resource-group?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//modules/resource-group?ref=v1.1.6"
 
   name     = local.rg_name
   location = var.location
@@ -37,7 +37,7 @@ module "resource_group" {
 # =========================================================
 
 module "network" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/network-core?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/network-core?ref=v1.1.6"
 
   resource_group_name           = module.resource_group.name
   location                      = var.location
@@ -74,7 +74,7 @@ module "network" {
 # =========================================================
 
 module "monitoring" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/monitoring-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/monitoring-stack?ref=v1.1.6"
 
   resource_group_name          = module.resource_group.name
   location                     = var.location
@@ -89,7 +89,7 @@ module "monitoring" {
 # =========================================================
 
 module "security" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/security-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/security-stack?ref=v1.1.6"
 
   resource_group_name             = module.resource_group.name
   location                        = var.location
@@ -115,7 +115,7 @@ module "security" {
 # =========================================================
 
 module "data" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/data-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/data-stack?ref=v1.1.6"
 
   resource_group_name             = module.resource_group.name
   location                        = var.location
@@ -138,7 +138,7 @@ module "data" {
 # =========================================================
 
 module "storage" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/storage-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/storage-stack?ref=v1.1.6"
 
   resource_group_name             = module.resource_group.name
   location                        = var.location
@@ -158,7 +158,7 @@ module "storage" {
 # =========================================================
 
 module "acr" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/container-registry-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/container-registry-stack?ref=v1.1.6"
 
   resource_group_name           = module.resource_group.name
   location                      = var.location
@@ -180,7 +180,7 @@ module "acr" {
 # =========================================================
 
 module "ai" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/ai-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/ai-stack?ref=v1.1.6"
 
   resource_group_name             = module.resource_group.name
   location                        = var.ai_location
@@ -239,7 +239,7 @@ resource "azurerm_key_vault_secret" "blob_connection_string" {
 # =========================================================
 
 module "app" {
-  source = "git::https://github.com/ImAlexso/terraform-modules.git//stacks/app-stack?ref=v1.1.6"
+  source = "git::https://dev.azure.com/sigia-tfg/SIGIA/_git/sigia-modules//stacks/app-stack?ref=v1.1.6"
 
   resource_group_name       = module.resource_group.name
   location                  = var.location

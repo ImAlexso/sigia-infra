@@ -13,8 +13,16 @@ trigger:
   paths:
     include:
       - infra/**
-      - .pipelines/deploy-pipeline.yml
-
+      - .pipelines/**
+      - scripts/**
+# =========================================================
+# REPOSITORIES
+# =========================================================
+resources:
+  repositories:
+    - repository: sigiaModules
+      type: git
+      name: SIGIA/sigia-modules
 # =========================================================
 # VARIABLES GLOBALES
 # =========================================================
@@ -25,7 +33,7 @@ variables:
 
   # Nombre del Service Connection de Azure DevOps
   - name: SERVICE_CONNECTION
-    value: "svc-incidencias-dev"
+    value: "sc-azure-sigia"
 
   # Carpeta raíz donde vive Terraform dentro del repo
   - name: PROJECT_FOLDER
@@ -84,15 +92,15 @@ stages:
               case "$BRANCH_REF" in
                 "refs/heads/develop")
                   ENV_NAME="dev"
-                  ADO_ENVIRONMENT="1204-dev"
+                  ADO_ENVIRONMENT="sigia-dev"
                   ;;
                 "refs/heads/pre")
                   ENV_NAME="pre"
-                  ADO_ENVIRONMENT="1204-pre"
+                  ADO_ENVIRONMENT="sigia-pre"
                   ;;
                 "refs/heads/main")
                   ENV_NAME="pro"
-                  ADO_ENVIRONMENT="1204-pro"
+                  ADO_ENVIRONMENT="sigia-pro"
                   ;;
                 *)
                   echo "Unsupported branch mapping: $BRANCH_REF"
@@ -149,6 +157,11 @@ stages:
         steps:
           # Descarga el código del repo
           - checkout: self
+            path: s
+            persistCredentials: true
+
+          - checkout: sigiaModules
+            path: sigia-modules
             persistCredentials: true
 
           # Instala la versión indicada de Terraform
@@ -156,7 +169,13 @@ stages:
             displayName: "Install Terraform"
             inputs:
               terraformVersion: "$(TF_VERSION)"
-
+          # Permite que Terraform descargue módulos privados desde Azure Repos
+          - bash: |
+              set -euo pipefail
+              git config --global http.https://dev.azure.com/sigia-tfg/.extraheader "AUTHORIZATION: bearer ${SYSTEM_ACCESSTOKEN}"
+            displayName: "Configure Git auth for Azure Repos modules"
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           # Inicializa Terraform usando el backend del entorno
           - task: AzureCLI@2
             displayName: "Terraform Init"
@@ -275,6 +294,12 @@ stages:
 
         steps:
           - checkout: self
+            path: s
+            persistCredentials: true
+
+          - checkout: sigiaModules
+            path: sigia-modules
+            persistCredentials: true
 
           - task: DownloadPipelineArtifact@2
             displayName: "Download plan summary artifact"
@@ -355,7 +380,7 @@ stages:
       display_name: "Apply Terraform plan to dev"
       branch_ref: "refs/heads/develop"
       env_name: "dev"
-      ado_environment: "1204-dev"
+      ado_environment: "sigia-dev"
 
   # =========================================================
   # APPLY PRE
@@ -366,7 +391,7 @@ stages:
       display_name: "Apply Terraform plan to pre"
       branch_ref: "refs/heads/pre"
       env_name: "pre"
-      ado_environment: "1204-pre"
+      ado_environment: "sigia-pre"
 
   # =========================================================
   # APPLY PRO
@@ -377,4 +402,4 @@ stages:
       display_name: "Apply Terraform plan to pro"
       branch_ref: "refs/heads/main"
       env_name: "pro"
-      ado_environment: "1204-pro"
+      ado_environment: "sigia-pro"
