@@ -65,8 +65,8 @@ container_image_tag  = "pre"
 ai_enabled         = true
 ai_timeout_ms      = 4000
 ai_location        = "swedencentral"
-ai_model_name      = "gpt-4o-mini"
-ai_model_version   = "2024-07-18"
+ai_model_name      = "gpt-4o"
+ai_model_version   = "2024-11-20"
 ai_deployment_name = "incident-classifier"
 
 # =========================================================
